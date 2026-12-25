@@ -25,6 +25,7 @@ export type NewTask = {
   title: string;
   skillIds: number[];
   assigneeId?: number;
+  subtasks: NewTask[];
 };
 
 // The fields a user can change on an existing task
