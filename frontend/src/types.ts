@@ -20,6 +20,13 @@ export type Task = {
   subtasks: Task[];
 };
 
+// What the create form sends to the backend
+export type NewTask = {
+  title: string;
+  skillIds: number[];
+  assigneeId?: number;
+};
+
 // The fields a user can change on an existing task
 export type TaskChanges = {
   status?: TaskStatus;

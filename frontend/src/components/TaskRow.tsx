@@ -60,7 +60,9 @@ export function TaskRow({
         </TableCell>
         <TableCell>
           <AssigneeSelect
-            task={task}
+            label={`Assignee of ${task.title}`}
+            assigneeId={task.assignee?.id ?? null}
+            requiredSkillIds={task.skills.map((skill) => skill.id)}
             developers={developers}
             onChange={(assigneeId) => onUpdate(task.id, { assigneeId })}
           />

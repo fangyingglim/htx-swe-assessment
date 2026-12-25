@@ -1,4 +1,4 @@
-import type { Developer, Skill, Task, TaskChanges } from "./types";
+import type { Developer, NewTask, Skill, Task, TaskChanges } from "./types";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, options);
@@ -29,5 +29,13 @@ export function updateTask(id: number, changes: TaskChanges) {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(changes),
+  });
+}
+
+export function createTask(newTask: NewTask) {
+  return request("/tasks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(newTask),
   });
 }
