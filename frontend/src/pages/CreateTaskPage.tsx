@@ -3,16 +3,23 @@ import { Alert, Button, Typography } from "@mui/material";
 import { useNavigate } from "react-router";
 import { createTask, getDevelopers, getSkills } from "../api";
 import { TaskFields } from "../components/TaskFields";
+import { blankTask } from "../helpers/blankTask";
 import type { Developer, NewTask, Skill } from "../types";
+
+// Checks the task, then calls itself for each subtask
+function hasEmptyTitle(task: NewTask): boolean {
+  return task.title.trim() === "" || task.subtasks.some(hasEmptyTitle);
+}
 
 export function CreateTaskPage() {
   // What the user filled in
-  const [newTask, setNewTask] = useState<NewTask>({ title: "", skillIds: [], subtasks: [] });
+  const [newTask, setNewTask] = useState<NewTask>(blankTask);
 
   // What they can choose from
   const [allSkills, setAllSkills] = useState<Skill[]>([]);
   const [developers, setDevelopers] = useState<Developer[]>([]);
 
+  const [showTitleErrors, setShowTitleErrors] = useState(false);
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
@@ -26,6 +33,11 @@ export function CreateTaskPage() {
   }, []);
 
   async function handleSave() {
+    if (hasEmptyTitle(newTask)) {
+      setShowTitleErrors(true);
+      return; // don't send it to the backend
+    }
+
     try {
       await createTask(newTask);
       navigate("/"); // go to the task list
@@ -46,6 +58,7 @@ export function CreateTaskPage() {
         task={newTask}
         allSkills={allSkills}
         developers={developers}
+        showTitleErrors={showTitleErrors}
         onTaskChange={setNewTask}
       />
 
