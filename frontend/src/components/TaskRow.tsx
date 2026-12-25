@@ -1,0 +1,84 @@
+import { useState } from "react";
+import { Box, IconButton, TableCell, TableRow } from "@mui/material";
+import type { Developer, Task, TaskChanges, TaskStatus } from "../types";
+import { AssigneeSelect } from "./AssigneeSelect";
+import { StatusSelect } from "./StatusSelect";
+
+type Props = {
+  task: Task;
+  developers: Developer[];
+  onUpdate: (taskId: number, changes: TaskChanges) => void;
+  onReopen: (taskId: number, status: TaskStatus) => void; // asks the user to confirm first
+  level?: number; // how deep the task is nested, 0 = top level
+  parentIsDone?: boolean;
+};
+
+// Shows one task, then renders itself for each subtask
+export function TaskRow({
+  task,
+  developers,
+  onUpdate,
+  onReopen,
+  level = 0,
+  parentIsDone = false,
+}: Props) {
+  const [isOpen, setIsOpen] = useState(true);
+  const hasSubtasks = task.subtasks.length > 0;
+
+  function handleStatusChange(status: TaskStatus) {
+    // A done parent can't have an unfinished subtask, so it will be reopened too
+    if (parentIsDone && status !== "done") {
+      onReopen(task.id, status);
+    } else {
+      onUpdate(task.id, { status });
+    }
+  }
+
+  return (
+    <>
+      <TableRow>
+        <TableCell>
+          <Box sx={{ display: "flex", alignItems: "center", pl: level * 4 }}>
+            <Box sx={{ width: 40, flexShrink: 0 }}>
+              {hasSubtasks && (
+                <IconButton
+                  size="small"
+                  aria-label={isOpen ? "Hide subtasks" : "Show subtasks"}
+                  aria-expanded={isOpen}
+                  onClick={() => setIsOpen(!isOpen)}
+                >
+                  {isOpen ? "▾" : "▸"}
+                </IconButton>
+              )}
+            </Box>
+            {task.title}
+          </Box>
+        </TableCell>
+        <TableCell>{task.skills.map((skill) => skill.name).join(", ")}</TableCell>
+        <TableCell>
+          <StatusSelect task={task} onChange={handleStatusChange} />
+        </TableCell>
+        <TableCell>
+          <AssigneeSelect
+            task={task}
+            developers={developers}
+            onChange={(assigneeId) => onUpdate(task.id, { assigneeId })}
+          />
+        </TableCell>
+      </TableRow>
+
+      {isOpen &&
+        task.subtasks.map((subtask) => (
+          <TaskRow
+            key={subtask.id}
+            task={subtask}
+            developers={developers}
+            onUpdate={onUpdate}
+            onReopen={onReopen}
+            level={level + 1}
+            parentIsDone={task.status === "done"}
+          />
+        ))}
+    </>
+  );
+}
