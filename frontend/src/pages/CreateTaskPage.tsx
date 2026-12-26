@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Typography } from "@mui/material";
+import { Alert, Button, Paper, Typography } from "@mui/material";
 import { useNavigate } from "react-router";
 import { createTask, getDevelopers, getSkills } from "../api";
 import { TaskFields } from "../components/TaskFields";
@@ -56,15 +56,21 @@ export function CreateTaskPage() {
         Create task
       </Typography>
 
-      {error && <Alert severity="error">{error}</Alert>}
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {error}
+        </Alert>
+      )}
 
-      <TaskFields
-        task={newTask}
-        allSkills={allSkills}
-        developers={developers}
-        showTitleErrors={showTitleErrors}
-        onTaskChange={setNewTask}
-      />
+      <Paper sx={{ p: 3, pb: 1 }}>
+        <TaskFields
+          task={newTask}
+          allSkills={allSkills}
+          developers={developers}
+          showTitleErrors={showTitleErrors}
+          onTaskChange={setNewTask}
+        />
+      </Paper>
 
       {/* Detecting skills can take seconds, and a second click would create the task twice */}
       <Button variant="contained" sx={{ mt: 2 }} disabled={isSaving} onClick={handleSave}>
