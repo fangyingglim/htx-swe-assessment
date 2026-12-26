@@ -20,6 +20,7 @@ export function CreateTaskPage() {
   const [developers, setDevelopers] = useState<Developer[]>([]);
 
   const [showTitleErrors, setShowTitleErrors] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
@@ -38,11 +39,14 @@ export function CreateTaskPage() {
       return; // don't send it to the backend
     }
 
+    setIsSaving(true);
+    setError(""); // clear the message from the last try
     try {
       await createTask(newTask);
       navigate("/"); // go to the task list
     } catch (error) {
       setError((error as Error).message);
+      setIsSaving(false); // let them try again
     }
   }
 
@@ -62,8 +66,9 @@ export function CreateTaskPage() {
         onTaskChange={setNewTask}
       />
 
-      <Button variant="contained" sx={{ mt: 2 }} onClick={handleSave}>
-        Save
+      {/* Detecting skills can take seconds, and a second click would create the task twice */}
+      <Button variant="contained" sx={{ mt: 2 }} disabled={isSaving} onClick={handleSave}>
+        {isSaving ? "Saving…" : "Save"}
       </Button>
     </>
   );

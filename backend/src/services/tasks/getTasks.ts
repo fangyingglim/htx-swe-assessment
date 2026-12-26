@@ -1,10 +1,11 @@
 import { eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { developers, skills, tasks, taskSkills } from "../../db/schema.js";
+import type { Developer, Skill, Task } from "../../types.js";
 
-type TaskDetails = typeof tasks.$inferSelect & {
-  assignee: typeof developers.$inferSelect | null;
-  skills: (typeof skills.$inferSelect)[];
+type TaskDetails = Task & {
+  assignee: Developer | null;
+  skills: Skill[];
   subtasks: TaskDetails[];
 };
 

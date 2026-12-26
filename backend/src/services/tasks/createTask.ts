@@ -1,16 +1,19 @@
 import { db, type Transaction } from "../../db/index.js";
 import { skills, tasks, taskSkills } from "../../db/schema.js";
-import { TaskRuleError } from "../../errors.js";
+import { SkillDetectionError, TaskRuleError } from "../../errors.js";
+import type { Task } from "../../types.js";
 import type { NewTask } from "../../validation/tasks.js";
+import { detectSkills } from "../detectSkills.js";
 import { checkDeveloperHasSkills } from "../developers.js";
 
-type CreatedTask = typeof tasks.$inferSelect & {
+type CreatedTask = Task & {
   skillIds: number[];
   subtasks: CreatedTask[];
 };
 
 export async function createTask(newTask: NewTask) {
   await checkNewTask(newTask);
+  await fillMissingSkills(newTask); // before the transaction, because it can take seconds
 
   // One transaction, so either the whole tree is saved or none of it
   return db.transaction((tx) => insertTask(tx, newTask, null));
@@ -38,6 +41,44 @@ async function checkNewTask(newTask: NewTask) {
   }
 
   await check(newTask);
+}
+
+// Asks Gemini for the skills of every task that has none, in one request.
+// Skills can't be added later, so nothing is saved if a task still has none
+async function fillMissingSkills(newTask: NewTask) {
+  const tasksWithoutSkills = findTasksWithoutSkills(newTask);
+  if (tasksWithoutSkills.length === 0) return;
+
+  let detectedSkillIds: number[][];
+  try {
+    detectedSkillIds = await detectSkills(tasksWithoutSkills.map((task) => task.title));
+  } catch (error) {
+    console.error("Skill detection failed:", error); // the real reason, for us
+    throw new SkillDetectionError(
+      "Could not detect the skills. Please try again, or choose them yourself.",
+    );
+  }
+
+  tasksWithoutSkills.forEach((task, index) => {
+    const skillIds = detectedSkillIds[index] ?? [];
+    if (skillIds.length === 0) {
+      throw new TaskRuleError(`No matching skills found for "${task.title}". Please choose them yourself.`);
+    }
+    task.skillIds = skillIds;
+  });
+}
+
+// Returns the task and any subtasks, at every level, that have no skills
+function findTasksWithoutSkills(task: NewTask): NewTask[] {
+  const found: NewTask[] = [];
+
+  if (task.skillIds.length === 0) found.push(task);
+
+  for (const subtask of task.subtasks) {
+    found.push(...findTasksWithoutSkills(subtask));
+  }
+
+  return found;
 }
 
 // Saves a task, then calls itself for each subtask.

@@ -4,6 +4,9 @@ import { ZodError } from "zod";
 // The request is well formed, but it breaks a rule of the app
 export class TaskRuleError extends Error {}
 
+// Gemini failed or was too slow. The request was fine, so trying again may work
+export class SkillDetectionError extends Error {}
+
 // Express sends every error thrown in a route here
 export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   if (error instanceof ZodError) {
@@ -17,6 +20,11 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
 
   if (error instanceof TaskRuleError) {
     res.status(422).json({ error: error.message });
+    return;
+  }
+
+  if (error instanceof SkillDetectionError) {
+    res.status(503).json({ error: error.message });
     return;
   }
 
