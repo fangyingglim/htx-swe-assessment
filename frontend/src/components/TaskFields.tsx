@@ -4,6 +4,7 @@ import {
   Button,
   Checkbox,
   FormControl,
+  FormHelperText,
   InputLabel,
   ListItemText,
   MenuItem,
@@ -106,6 +107,9 @@ export function TaskFields({
               </MenuItem>
             ))}
           </Select>
+          {task.skillIds.length === 0 && (
+            <FormHelperText>Leave empty to auto-detect</FormHelperText>
+          )}
         </FormControl>
 
         <AssigneeSelect
