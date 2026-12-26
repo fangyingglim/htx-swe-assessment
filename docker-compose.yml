@@ -16,5 +16,34 @@ services:
       timeout: 3s
       retries: 15
 
+  backend:
+    build: ./backend
+    init: true # so "docker compose down" stops it straight away, instead of after 10 seconds
+    depends_on:
+      db:
+        condition: service_healthy
+    # The Gemini key. The app also runs without this file, but can't detect skills
+    env_file:
+      - path: ./backend/.env
+        required: false
+    # Used instead of the values in backend/.env, because inside Docker
+    # the database is at db:5432, not localhost:5433
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://postgres:postgres@db:5432/postgres
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+
 volumes:
   db_data:
