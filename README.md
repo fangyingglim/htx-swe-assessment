@@ -89,6 +89,17 @@ npm run dev
 
 Open http://localhost:5173.
 
+### Running the tests
+
+After `npm install` in both folders, from the project root:
+
+```bash
+npm test --prefix backend
+npm test --prefix frontend
+```
+
+The backend tests use a fake database and a fake Gemini, so neither is needed. `docker compose build` also runs the tests, and stops if one fails.
+
 ### Changing the schema
 
 1. Edit `backend/src/db/schema.ts`
