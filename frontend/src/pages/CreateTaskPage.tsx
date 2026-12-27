@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Paper, Typography } from "@mui/material";
 import { useNavigate } from "react-router";
-import { createTask, getDevelopers, getSkills } from "../api";
+import { ApiError, createTask, getDevelopers, getSkills } from "../api";
 import { TaskFields } from "../components/TaskFields";
 import { blankTask } from "../helpers/blankTask";
 import type { Developer, NewTask, Skill } from "../types";
@@ -47,6 +47,11 @@ export function CreateTaskPage() {
     } catch (error) {
       setError((error as Error).message);
       setIsSaving(false); // let them try again
+
+      // Show the skills Gemini chose, so the user only has to fix the refused one
+      if (error instanceof ApiError && error.task) {
+        setNewTask(error.task);
+      }
     }
   }
 
@@ -62,7 +67,8 @@ export function CreateTaskPage() {
         </Alert>
       )}
 
-      <Paper sx={{ p: 3, pb: 1 }}>
+      {/* inert locks the form while it is saving, so what is on screen is what was sent */}
+      <Paper inert={isSaving} sx={{ p: 3, pb: 1, opacity: isSaving ? 0.6 : 1 }}>
         <TaskFields
           task={newTask}
           allSkills={allSkills}

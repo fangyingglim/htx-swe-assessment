@@ -3,7 +3,7 @@ import { db, type Transaction } from "../../db/index.js";
 import { tasks } from "../../db/schema.js";
 import { TaskRuleError } from "../../errors.js";
 import type { TaskChanges } from "../../validation/tasks.js";
-import { checkDeveloperHasSkills } from "../developers.js";
+import { checkDeveloperHasSkills } from "../developers/developers.js";
 import { getTaskById } from "./getTasks.js";
 
 export async function updateTask(id: number, changes: TaskChanges) {

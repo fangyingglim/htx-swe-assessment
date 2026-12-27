@@ -1,15 +1,21 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { db } from "../src/db/index.js";
-import { checkDeveloperHasSkills } from "../src/services/developers.js";
+import { checkDeveloperHasSkills } from "../src/services/developers/developers.js";
 import { getTaskById } from "../src/services/tasks/getTasks.js";
 import { updateTask } from "../src/services/tasks/updateTask.js";
 
-// Replace everything updateTask uses with fakes
-vi.mock("../src/db/index.js", () => ({
-  db: { select: vi.fn(), update: vi.fn(), transaction: vi.fn() },
-}));
-vi.mock("../src/services/developers.js", () => ({ checkDeveloperHasSkills: vi.fn() }));
-vi.mock("../src/services/tasks/getTasks.js", () => ({ getTaskById: vi.fn() }));
+// Use fakes for everything updateTask calls. They do nothing until a test sets them up
+vi.mock("../src/db/index.js", () => {
+  return {
+    db: { select: vi.fn(), update: vi.fn(), transaction: vi.fn() },
+  };
+});
+vi.mock("../src/services/developers/developers.js", () => {
+  return { checkDeveloperHasSkills: vi.fn() };
+});
+vi.mock("../src/services/tasks/getTasks.js", () => {
+  return { getTaskById: vi.fn() };
+});
 
 const backend = 2;
 const alice = 1;
@@ -28,7 +34,7 @@ const task = {
 };
 
 beforeEach(() => {
-  vi.resetAllMocks();
+  vi.resetAllMocks(); // clear what the last test set up
   vi.mocked(getTaskById).mockResolvedValue(task);
 });
 
@@ -41,15 +47,23 @@ test("changes nothing if the developer is unsuitable", async () => {
 });
 
 test("a parent can't be done while a subtask is open", async () => {
-  // Run the code inside the transaction, using the fake database
-  vi.mocked(db.transaction).mockImplementation((callback) => callback(db as any));
+  const fakeWhere = vi.fn();
+  fakeWhere.mockReturnValueOnce({ for: async () => [task] }); // 1st query: lock the task. It ends with .for("update")
+  fakeWhere.mockResolvedValueOnce([{ status: "done" }, { status: "in_progress" }]); // 2nd query: get its subtasks
 
-  // Two queries: the first locks the task, the second gets its subtasks
-  const where = vi
-    .fn()
-    .mockReturnValueOnce({ for: async () => [task] })
-    .mockResolvedValueOnce([{ status: "done" }, { status: "in_progress" }]);
-  vi.mocked(db.select).mockReturnValue({ from: () => ({ where }) } as any);
+  const fakeQuery = {
+    from: () => {
+      return { where: fakeWhere };
+    },
+  };
+
+  vi.mocked(db.select).mockReturnValue(fakeQuery as any); // any, because it isn't a full Drizzle query
+
+  // updateTask gives db.transaction a function to run: async (tx) => { ... }
+  // Run that function, with the fake db as its tx
+  vi.mocked(db.transaction).mockImplementation((code) => {
+    return code(db as any);
+  });
 
   await expect(updateTask(task.id, { status: "done" })).rejects.toThrow(
     "All subtasks must be done",

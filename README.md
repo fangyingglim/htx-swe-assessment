@@ -20,6 +20,7 @@ cp backend/.env.example backend/.env
 ```
 
 Then create a free key in [Google AI Studio](https://aistudio.google.com/apikey) and set it as `GEMINI_API_KEY` in `backend/.env`.
+In this assessment I provided the API key I use in the email.
 
 ### 2. Start the app
 
@@ -41,15 +42,13 @@ docker compose down
 
 Your tasks are kept for next time.
 
-To stop the app **and delete all its data**, add `-v`:
+To stop the app **and delete all its data**, add -v:
 
 ```bash
 docker compose down -v
 ```
 
 # Development
-
-To change the code, run only the database in Docker, and the backend and frontend on your machine. This needs Node.js 22.22 or newer.
 
 ### 1. Start the database
 
@@ -118,7 +117,7 @@ flowchart LR
     nginx["frontend (nginx)"] -->|/api| Backend["backend (Express)"]
     Backend --> Database[("db (PostgreSQL)")]
   end
-  Backend -->|task titles without skills| Gemini
+  Backend -->|tasks with missing skills| Gemini
 ```
 
 nginx sends the built React files to the browser, and passes every request starting with `/api` to the backend. The browser only talks to one address, so CORS isn't needed. During development, Vite's proxy does the same job.
@@ -192,12 +191,15 @@ Errors from any layer are turned into a response in `errors.ts`.
 When a task is created, the backend:
 
 1. Checks the skills and assignees that were chosen.
-2. Collects every task and subtask without skills, at any level.
-3. Sends their titles to Gemini in one request, with the list of skills from the database.
+2. Checks if the task or any subtask, at any level, has no skills. If they all have skills, Gemini isn't needed.
+3. Sends the titles of the task and all its subtasks to Gemini in one request, with the skills already chosen and the list of skills from the database.
 4. Checks that the answer has the right format and only uses skill IDs from the database.
-5. Saves the task and its subtasks in one transaction.
+5. Checks that every subtask only needs skills that its parent also has.
+6. Saves the task and its subtasks in one transaction.
 
 If Gemini fails, takes longer than 10 seconds or finds no matching skill, nothing is saved. The user is asked to choose the skills themselves, and the form keeps what they entered.
+
+If Gemini answers but the task is refused, the response also has the task with the skills Gemini chose. The form shows them, so the user only needs to fix the one that was refused.
 
 The code is in `services/detectSkills.ts` and `services/tasks/createTask.ts`.
 
@@ -270,6 +272,8 @@ Send only the fields to change. `"assigneeId": null` removes the assignee.
 { "error": "Alice does not have all the skills this task requires" }
 ```
 
+If a new task is refused after Gemini chose its skills, the `422` response also has a `task` with those skills filled in. It has the same shape as the request, and nothing is saved.
+
 # Libraries used
 
 | Library | Why |
@@ -284,33 +288,31 @@ Send only the fields to change. `"assigneeId": null` removes the assignee.
 | Zod | Checks nested requests and gives the TypeScript types from the same schema |
 | `@google/genai` | Google's official library for Gemini. It can ask for an answer in a fixed JSON format |
 | `tsx` | Runs TypeScript directly during development |
+| Vitest | Runs the unit tests. It supports TypeScript without extra setup, and can replace the database and Gemini with fakes |
 
 I also used nginx to serve the built frontend. It is small, and it passes `/api` requests to the backend.
 
 # Decisions and assumptions I made
 
-**Skills are linked through join tables, not stored as an array of IDs.** An array would make the skill check simpler, but PostgreSQL can't enforce foreign keys inside an array. With join tables, the database rejects skills that don't exist and duplicates.
+> SKILLS
+- i decided to link skills and developers through a join table. an array would make the skill check simpler, but postgres can't enforce foreign keys inside an array. With join tables, the database rejects skills that don't exist and duplicates.
+- one task has one assignee. if a task has more than 1 skill required and the developer doesnt have them, the task can be broken down. task that needs two people can be split into subtasks
+- to make validation easier, i decided that you can only assign a task if a skill is specified. if the edit task comes in next time, i think it can be changed
 
-**A task has one assignee, who must have every skill it requires.** The brief says "a Developer with the Skill(s) required". Work that needs two people can be split into subtasks.
 
-**A task can only be assigned during creation if its skills are chosen.** Otherwise there is nothing to check the developer against. It can be assigned later instead.
+> TASKS
+- subtasks are stored in task table. they have the same properties as tasks, so a separate table would repeat every column. There is no limit on nesting for now.
+- a task cannot be created if it doesnt have skills defined. this is because skills can't be added after a task is created, so without any, there would be nothing to check a developer against. If the llm fails to fill in the skill in the backend, the user has to choose the skills themselves.
+- i assume that a subtask can only require skills that its parent also has, which the assessment details doesnt cover. the limitation is that a parent with both Frontend and Backend subtasks can only be assigned to someone with both skills, such as Carol. It can also be left unassigned, while Alice and Bob are assigned to the subtasks. This rule also applies to the skills the llm chooses, so the user may have to add a skill to the parent.
+- all or none of the task are saved, since we do not have an edit page yet. 
+- i assume that if a subtask is reopened, the parent task is too. 
+- `GET /tasks` loads all tasks and nests them in code. This is simple and uses one query, but a large number of tasks would need pagination.
+- `GET /tasks/:id` also loads all tasks, then picks the one it needs. This reuses the same code. With a lot of data, I would use a recursive query to load only that task and its subtasks.
+- when filling in skills by the llm, the llm answers with skill ids in our skill bank, and the backend checks them. It can only choose from the skills in the database, and an answer in the wrong format is rejected.
 
-**Subtasks are stored in the `tasks` table.** They have the same properties as tasks, so a separate table would repeat every column. There is no limit on nesting.
 
-**A task and its subtasks are saved in one transaction.** If one fails, none of them are saved.
+# Next steps
 
-**Reopening a subtask also reopens its parents if they are done.** The brief only says when a task can become done. I wanted a done task to always mean that its subtasks are done too. Reopening never goes down to the subtasks, because finished work is still finished.
+With more time, I would add:
 
-**Subtasks can only be added when the task is created,** as the brief describes. The schema would support adding them later.
-
-**`GET /tasks` loads all tasks and nests them in code.** This is simple and uses one query, but a large number of tasks would need paging.
-
-**`GET /tasks/:id` also loads all tasks,** then picks the one it needs. This reuses the same code. With a lot of data, I would use a recursive query to load only that task and its subtasks.
-
-**A task is not saved if it still has no skills.** Skills can't be added after a task is created, so without any, there would be nothing to check a developer against. If Gemini fails or finds no matching skill, the user chooses the skills themselves.
-
-**Gemini gets all the titles in one request.** This is faster than one request per subtask, and uses less of the free limit. It is called before the transaction starts, so that a slow answer doesn't keep a database connection busy.
-
-**Gemini answers with skill IDs, and the backend checks them.** It can only choose from the skills in the database, and an answer in the wrong format is rejected. New skills in the database are included automatically.
-
-**Task titles without skills are sent to Google.** On the free tier, Google may use them to improve its products, so confidential titles should not be used with a free key.
+- **Editing a task,**: it doesnt make sense to create and view task, only, there should be a edit function. but this would make things a bit more complicated as according to the requirements, if a task's skill is changed we need to validate if the current assignee fulfils the skill requirements. if the task was edited from done to to-do, we need to make sure the parent is back to undone too etc.
