@@ -2,58 +2,128 @@
 
 An app for creating tasks, breaking them into subtasks, and assigning them to developers who have the right skills.
 
+- **Frontend:** TypeScript, React
 - **Backend:** TypeScript, Node.js, Express
 - **Database:** PostgreSQL, using Drizzle
+- **Skill detection:** Google Gemini
 
 # Getting started
 
-## First time set up
+You only need Docker, with Docker Compose 2.24 or newer.
 
-### 1. database 
+### 1. Add a Gemini API key (optional)
 
-Make sure you have Docker and Node.js installed.
-
-From the project root, start Postgres in Docker:
+When a task is created without skills, the app asks Gemini which ones it needs. Without a key, everything else still works, but you have to choose the skills yourself.
 
 ```bash
-docker compose up -d --wait
+cp backend/.env.example backend/.env
+```
+
+Then create a free key in [Google AI Studio](https://aistudio.google.com/apikey) and set it as `GEMINI_API_KEY` in `backend/.env`.
+
+### 2. Start the app
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8080 once the backend logs `API listening`. The tables, developers and skills are created automatically.
+
+The API is available at http://localhost:8080/api, for example http://localhost:8080/api/tasks.
+
+If port 8080 or 5433 is already in use, change the number on the left under `ports` in `docker-compose.yml`.
+
+### 3. Stop the app
+
+```bash
+docker compose down
+```
+
+Your tasks are kept for next time.
+
+To stop the app **and delete all its data**, add `-v`:
+
+```bash
+docker compose down -v
+```
+
+# Development
+
+To change the code, run only the database in Docker, and the backend and frontend on your machine. This needs Node.js 22.22 or newer.
+
+### 1. Start the database
+
+From the project root:
+
+```bash
+docker compose up -d --wait db
 ```
 
 This runs Postgres in the background and waits until it is ready, so the migrations don't start too early.
 
-Then install the packages and create the tables:
+### 2. Start the backend
+
+If you don't have a `backend/.env` yet, create it with `cp backend/.env.example backend/.env`. Then, from the project root:
+
 ```bash
 cd backend
 npm install
-cp .env.example .env
 npm run db:migrate
-```
-### 2. seed the data
-
-add the developers and skills from the brief:
-
-```bash
-cd backend
 npm run db:seed
-```
-to view the tables visually, run `npx drizzle-kit studio`
-
-### 3. start backend
-
-```bash
-cd backend
 npm run dev
 ```
-The API runs on http://localhost:3000. Check it with `GET /health`.
 
+`db:migrate` creates the tables, and `db:seed` adds the developers and skills from the brief. You only need them the first time.
 
-### 4. others - changing the schema
+The API runs on http://localhost:3000. Check it with `GET /health`. To view the tables visually, run `npx drizzle-kit studio`.
+
+### 3. Start the frontend
+
+In a second terminal, from the project root:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173.
+
+### Running the tests
+
+After `npm install` in both folders, from the project root:
+
+```bash
+npm test --prefix backend
+npm test --prefix frontend
+```
+
+The backend tests use a fake database and a fake Gemini, so neither is needed. `docker compose build` also runs the tests, and stops if one fails.
+
+### Changing the schema
+
 1. Edit `backend/src/db/schema.ts`
 2. From `backend`, run `npm run db:generate -- --name describe_the_change` e.g. `npm run db:generate -- --name add_due_date`
 3. Read the new SQL file in `backend/drizzle/`
 4. Run `npm run db:migrate`
 
 # System design
+
+## Overview
+
+```mermaid
+flowchart LR
+  Browser -->|localhost:8080| nginx
+  subgraph Docker Compose
+    nginx["frontend (nginx)"] -->|/api| Backend["backend (Express)"]
+    Backend --> Database[("db (PostgreSQL)")]
+  end
+  Backend -->|task titles without skills| Gemini
+```
+
+nginx sends the built React files to the browser, and passes every request starting with `/api` to the backend. The browser only talks to one address, so CORS isn't needed. During development, Vite's proxy does the same job.
+
+The containers start in order: the database, then the backend, then the frontend. When the backend starts, it creates any missing tables and adds the developers and skills if they aren't there yet.
 
 ## Database
 
@@ -117,7 +187,40 @@ A request goes through three layers in `backend/src`:
 
 Errors from any layer are turned into a response in `errors.ts`.
 
+## Skill identification (LLM)
+
+When a task is created, the backend:
+
+1. Checks the skills and assignees that were chosen.
+2. Collects every task and subtask without skills, at any level.
+3. Sends their titles to Gemini in one request, with the list of skills from the database.
+4. Checks that the answer has the right format and only uses skill IDs from the database.
+5. Saves the task and its subtasks in one transaction.
+
+If Gemini fails, takes longer than 10 seconds or finds no matching skill, nothing is saved. The user is asked to choose the skills themselves, and the form keeps what they entered.
+
+The code is in `services/detectSkills.ts` and `services/tasks/createTask.ts`.
+
+## Frontend
+
+There are two pages: the task list (`/`) and the form for creating a task (`/tasks/new`). The code is in `frontend/src`:
+
+| Folder or file | Job |
+|---|---|
+| `pages/` | Load the data and keep the state of each page |
+| `components/` | The parts of a page, such as a task row or the assignee dropdown |
+| `helpers/` | Small functions, such as checking if a developer has every skill |
+| `api.ts` | All requests to the backend |
+
+**Subtasks use recursion.** `TaskRow` shows a task and then a `TaskRow` for each subtask. `TaskFields` does the same in the form, so both work at any depth.
+
+**The form keeps the whole task in one state,** with its subtasks nested inside. This is the same shape the API expects, so it is sent as it is.
+
 # API
+
+The paths below are the backend's own paths.
+- **With Docker:** requests go through nginx, which uses `/api` to tell them apart from pages. For example, `/tasks` is at `http://localhost:8080/api/tasks`.
+- **During development:** you can call the backend directly, for example `http://localhost:3000/tasks`.
 
 | Method | Path | What it does |
 |---|---|---|
@@ -142,7 +245,7 @@ Errors from any layer are turned into a response in `errors.ts`.
 }
 ```
 
-Only `title` is required. `subtasks` can be nested to any depth.
+Only `title` is required. `subtasks` can be nested to any depth. If `skillIds` is left out or empty, Gemini chooses the skills.
 
 ### Update a task
 
@@ -161,6 +264,7 @@ Send only the fields to change. `"assigneeId": null` removes the assignee.
 | `400` | The request has the wrong shape | The title is missing |
 | `404` | The task does not exist | `GET /tasks/999` |
 | `422` | The request breaks a rule | Assigning a Backend task to a developer without that skill |
+| `503` | The skills could not be detected | Gemini is too slow, or there is no API key |
 
 ```json
 { "error": "Alice does not have all the skills this task requires" }
@@ -170,11 +274,18 @@ Send only the fields to change. `"assigneeId": null` removes the assignee.
 
 | Library | Why |
 |---|---|
+| React | Required |
+| Vite | Starts quickly, and its proxy avoids CORS during development |
+| React Router | Gives the task list and the form their own URLs, so refreshing and the back button work |
+| MUI | Ready-made, accessible tables, dropdowns and dialogs, so I could focus on how the app works. It needs Emotion for its styles |
 | Express | Small and widely used, and enough for an API with a few endpoints |
 | Drizzle | Typed queries and migrations, while staying close to SQL |
 | `pg` | The PostgreSQL driver that Drizzle uses to connect |
 | Zod | Checks nested requests and gives the TypeScript types from the same schema |
+| `@google/genai` | Google's official library for Gemini. It can ask for an answer in a fixed JSON format |
 | `tsx` | Runs TypeScript directly during development |
+
+I also used nginx to serve the built frontend. It is small, and it passes `/api` requests to the backend.
 
 # Decisions and assumptions I made
 
@@ -193,3 +304,13 @@ Send only the fields to change. `"assigneeId": null` removes the assignee.
 **Subtasks can only be added when the task is created,** as the brief describes. The schema would support adding them later.
 
 **`GET /tasks` loads all tasks and nests them in code.** This is simple and uses one query, but a large number of tasks would need paging.
+
+**`GET /tasks/:id` also loads all tasks,** then picks the one it needs. This reuses the same code. With a lot of data, I would use a recursive query to load only that task and its subtasks.
+
+**A task is not saved if it still has no skills.** Skills can't be added after a task is created, so without any, there would be nothing to check a developer against. If Gemini fails or finds no matching skill, the user chooses the skills themselves.
+
+**Gemini gets all the titles in one request.** This is faster than one request per subtask, and uses less of the free limit. It is called before the transaction starts, so that a slow answer doesn't keep a database connection busy.
+
+**Gemini answers with skill IDs, and the backend checks them.** It can only choose from the skills in the database, and an answer in the wrong format is rejected. New skills in the database are included automatically.
+
+**Task titles without skills are sent to Google.** On the free tier, Google may use them to improve its products, so confidential titles should not be used with a free key.

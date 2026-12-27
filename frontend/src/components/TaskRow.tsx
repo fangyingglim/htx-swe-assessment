@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Box, IconButton, TableCell, TableRow } from "@mui/material";
+import { Box, Chip, IconButton, Stack, TableCell, TableRow } from "@mui/material";
 import type { Developer, Task, TaskChanges, TaskStatus } from "../types";
 import { AssigneeSelect } from "./AssigneeSelect";
 import { StatusSelect } from "./StatusSelect";
@@ -51,10 +51,17 @@ export function TaskRow({
                 </IconButton>
               )}
             </Box>
-            {task.title}
+            {/* Top-level tasks are bold, so they stand out from their subtasks */}
+            <Box sx={{ fontWeight: level === 0 ? 600 : 400 }}>{task.title}</Box>
           </Box>
         </TableCell>
-        <TableCell>{task.skills.map((skill) => skill.name).join(", ")}</TableCell>
+        <TableCell>
+          <Stack direction="row" spacing={1}>
+            {task.skills.map((skill) => (
+              <Chip key={skill.id} label={skill.name} size="small" variant="outlined" />
+            ))}
+          </Stack>
+        </TableCell>
         <TableCell>
           <StatusSelect task={task} onChange={handleStatusChange} />
         </TableCell>

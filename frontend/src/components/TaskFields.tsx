@@ -73,7 +73,12 @@ export function TaskFields({
 
   return (
     <>
-      <Stack direction="row" spacing={2} sx={{ alignItems: "flex-start", mt: 2 }}>
+      {/* xs = phones: the fields go below each other. md = laptops: they go in one row */}
+      <Stack
+        direction={{ xs: "column", md: "row" }}
+        spacing={2}
+        sx={{ alignItems: { xs: "stretch", md: "flex-start" }, mb: { xs: 4, md: 2 } }}
+      >
         <TextField
           label="Title"
           size="small"
@@ -84,7 +89,7 @@ export function TaskFields({
           onChange={(event) => onTaskChange({ ...task, title: event.target.value })}
         />
 
-        <FormControl size="small" sx={{ width: 230 }}>
+        <FormControl size="small" sx={{ width: { md: 230 } }}>
           <InputLabel id={skillsLabelId}>Select one or more skills</InputLabel>
           <Select
             labelId={skillsLabelId}
@@ -121,20 +126,22 @@ export function TaskFields({
           onChange={(assigneeId) => onTaskChange({ ...task, assigneeId: assigneeId ?? undefined })}
         />
 
-        <Button onClick={handleAddSubtask}>Add Subtask</Button>
+        <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+          <Button onClick={handleAddSubtask}>Add Subtask</Button>
 
-        {/* Hidden instead of left out on the top task, so the columns still line up */}
-        <Button
-          color="error"
-          onClick={onRemove}
-          sx={{ visibility: onRemove ? "visible" : "hidden" }}
-        >
-          Remove
-        </Button>
+          {/* Hidden instead of left out on the top task, so the columns still line up */}
+          <Button
+            color="error"
+            onClick={onRemove}
+            sx={{ visibility: onRemove ? "visible" : "hidden" }}
+          >
+            Remove
+          </Button>
+        </Stack>
       </Stack>
 
       {/* Each subtask gets the same fields, indented under its parent */}
-      <Box sx={{ ml: 4 }}>
+      <Box sx={{ ml: { xs: 2, md: 4 } }}>
         {task.subtasks.map((subtask, index) => (
           <TaskFields
             key={index} // a new subtask has no id yet, so use its position

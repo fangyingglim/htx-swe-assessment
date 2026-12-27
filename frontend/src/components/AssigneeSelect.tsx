@@ -26,7 +26,7 @@ export function AssigneeSelect({
   return (
     <Select
       size="small"
-      sx={{ width: 190 }}
+      sx={{ minWidth: 190 }}
       displayEmpty
       disabled={disabled}
       // A dropdown can't hold null, so an empty string stands for "no assignee".
