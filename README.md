@@ -315,4 +315,6 @@ I also used nginx to serve the built frontend. It is small, and it passes `/api`
 
 With more time, I would add:
 
-- **Editing a task,**: it doesnt make sense to create and view task, only, there should be a edit function. but this would make things a bit more complicated as according to the requirements, if a task's skill is changed we need to validate if the current assignee fulfils the skill requirements. if the task was edited from done to to-do, we need to make sure the parent is back to undone too etc.
+- **Editing a task.** For now, a task's title and skills can't be changed after it is created. Changing the skills would mean checking again that:
+  - the current assignee still has every skill the task requires
+  - the task only needs skills that its parent has, and its subtasks only need skills that it has
