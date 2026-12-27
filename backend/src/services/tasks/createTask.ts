@@ -3,24 +3,25 @@ import { skills, tasks, taskSkills } from "../../db/schema.js";
 import { SkillDetectionError, TaskRuleError } from "../../errors.js";
 import type { Task } from "../../types.js";
 import type { NewTask } from "../../validation/tasks.js";
+import { checkDeveloperHasSkills } from "../developers/developers.js";
 import { detectSkills } from "../detectSkills.js";
-import { checkDeveloperHasSkills } from "../developers.js";
 
 type CreatedTask = Task & {
   skillIds: number[];
   subtasks: CreatedTask[];
 };
 
-export async function createTask(newTask: NewTask) {
-  await checkNewTask(newTask);
-  await fillMissingSkills(newTask); // before the transaction, because it can take seconds
+export async function createTask(newTask: NewTask): Promise<CreatedTask> {
+  await validateSkillAndAssignee(newTask);
+  await fillMissingSkills(newTask);
+  validateSubtaskSkillsAgainstParent(newTask);
 
-  // One transaction, so either the whole tree is saved or none of it
   return db.transaction((tx) => insertTask(tx, newTask, null));
 }
 
 // Checks the task and all its subtasks before anything is saved
-async function checkNewTask(newTask: NewTask) {
+// that they have valid skill and developer assigned
+async function validateSkillAndAssignee(newTask: NewTask): Promise<void> {
   const allSkills = await db.select().from(skills);
   const skillsIdList = allSkills.map((skill) => skill.id);
 
@@ -43,42 +44,77 @@ async function checkNewTask(newTask: NewTask) {
   await check(newTask);
 }
 
-// Asks Gemini for the skills of every task that has none, in one request.
-// Skills can't be added later, so nothing is saved if a task still has none
-async function fillMissingSkills(newTask: NewTask) {
-  const tasksWithoutSkills = findTasksWithoutSkills(newTask);
+async function fillMissingSkills(newTask: NewTask): Promise<void> {
+  const flatTasks = flattenTasks(newTask); // gives all task an id and their parent id and returns a flat list, still keeps a reference to the task
+  const tasksWithoutSkills = flatTasks.filter(({ task }) => task.skillIds.length === 0);
   if (tasksWithoutSkills.length === 0) return;
 
-  let detectedSkillIds: number[][];
+  let detectedSkills: Map<number, number[]>;
   try {
-    detectedSkillIds = await detectSkills(tasksWithoutSkills.map((task) => task.title));
+    detectedSkills = await detectSkills(
+      flatTasks.map(({ id, parentId, task }) => ({
+        id,
+        parentId,
+        title: task.title,
+        skillIds: task.skillIds,
+      })),
+    );
   } catch (error) {
     console.error("Skill detection failed:", error); // the real reason, for us
     throw new SkillDetectionError(
       "Could not detect the skills. Please try again, or choose them yourself.",
     );
   }
-
-  tasksWithoutSkills.forEach((task, index) => {
-    const skillIds = detectedSkillIds[index] ?? [];
-    if (skillIds.length === 0) {
-      throw new TaskRuleError(`No matching skills found for "${task.title}". Please choose them yourself.`);
-    }
-    task.skillIds = skillIds;
-  });
-}
-
-// Returns the task and any subtasks, at every level, that have no skills
-function findTasksWithoutSkills(task: NewTask): NewTask[] {
-  const found: NewTask[] = [];
-
-  if (task.skillIds.length === 0) found.push(task);
-
-  for (const subtask of task.subtasks) {
-    found.push(...findTasksWithoutSkills(subtask));
+  // using the response from the llm, we assign it to the relevant task by their id
+  for (const { id, task } of tasksWithoutSkills) {
+    task.skillIds = detectedSkills.get(id) ?? [];
   }
 
-  return found;
+  // throw an error for the first task that still doesnt have a skill
+  const unmatched = tasksWithoutSkills.find(({ task }) => task.skillIds.length === 0);
+  if (unmatched) {
+    throw new TaskRuleError(
+      `No matching skills found for "${unmatched.task.title}". Please choose them yourself.`,
+      newTask,
+    );
+  }
+}
+
+type FlatTask = { id: number; parentId: number | null; task: NewTask };
+
+// Puts the task and all its subtasks in one flat list, numbered 1, 2, 3...
+// Each one keeps its parent's number, so Gemini can see which task it belongs to
+function flattenTasks(
+  task: NewTask,
+  parentId: number | null = null,
+  flatTasks: FlatTask[] = [],
+): FlatTask[] {
+  const id = flatTasks.length + 1;
+  flatTasks.push({ id, parentId, task });
+
+  for (const subtask of task.subtasks) flattenTasks(subtask, id, flatTasks);
+
+  return flatTasks;
+}
+
+// A subtask can only need skills that its parent also has
+function validateSubtaskSkillsAgainstParent(newTask: NewTask): void {
+  function check(parent: NewTask) {
+    for (const subtask of parent.subtasks) {
+      const hasExtraSkill = subtask.skillIds.some((skillId) => !parent.skillIds.includes(skillId));
+      if (hasExtraSkill) {
+        throw new TaskRuleError(
+          `"${subtask.title}" needs a skill that "${parent.title}" doesn't have. ` +
+            "Add it to the parent, or choose the subtask's skills yourself.",
+          newTask, // the whole task, so the form can show the skills Gemini chose
+        );
+      }
+
+      check(subtask); // then check its own subtasks
+    }
+  }
+
+  check(newTask);
 }
 
 // Saves a task, then calls itself for each subtask.

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
-import { db } from "../db/index.js";
-import { developers, developerSkills, skills } from "../db/schema.js";
-import { TaskRuleError } from "../errors.js";
+import { db } from "../../db/index.js";
+import { developers, developerSkills, skills } from "../../db/schema.js";
+import { TaskRuleError } from "../../errors.js";
 
 type DeveloperWithSkills = {
   id: number;

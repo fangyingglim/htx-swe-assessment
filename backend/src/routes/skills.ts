@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getSkills } from "../services/skills.js";
+import { getSkills } from "../services/skills/skills.js";
 
 export const skillsRouter = Router();
 

@@ -1,8 +1,17 @@
 import type { ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
+import type { NewTask } from "./validation/tasks.js";
 
 // The request is well formed, but it breaks a rule of the app
-export class TaskRuleError extends Error {}
+export class TaskRuleError extends Error {
+  // The new task with the skills Gemini chose, so the form can show them
+  task?: NewTask;
+
+  constructor(message: string, task?: NewTask) {
+    super(message);
+    this.task = task;
+  }
+}
 
 // Gemini failed or was too slow. The request was fine, so trying again may work
 export class SkillDetectionError extends Error {}
@@ -19,7 +28,7 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   }
 
   if (error instanceof TaskRuleError) {
-    res.status(422).json({ error: error.message });
+    res.status(422).json({ error: error.message, task: error.task }); // task is left out if undefined
     return;
   }
 

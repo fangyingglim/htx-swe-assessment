@@ -1,20 +1,29 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { db } from "../src/db/index.js";
-import { checkDeveloperHasSkills } from "../src/services/developers.js";
+import { checkDeveloperHasSkills } from "../src/services/developers/developers.js";
 
-vi.mock("../src/db/index.js", () => ({ db: { select: vi.fn() } }));
+vi.mock("../src/db/index.js", () => {
+  return {
+    db: { select: vi.fn() },
+  };
+});
 
 const frontend = 1;
 const backend = 2;
 const alice = 1;
 
-// The function makes two queries: first the developer, then their skills
 beforeEach(() => {
-  const where = vi
-    .fn()
-    .mockResolvedValueOnce([{ id: alice, name: "Alice" }])
-    .mockResolvedValueOnce([{ skillId: frontend }]);
-  vi.mocked(db.select).mockReturnValue({ from: () => ({ where }) } as any);
+  const fakeWhere = vi.fn();
+  fakeWhere.mockResolvedValueOnce([{ id: alice, name: "Alice" }]); // 1st query: who is the developer?
+  fakeWhere.mockResolvedValueOnce([{ skillId: frontend }]); // 2nd query: which skills do they have?
+
+  const fakeQuery = {
+    from: () => {
+      return { where: fakeWhere };
+    },
+  };
+
+  vi.mocked(db.select).mockReturnValue(fakeQuery as any); // any, because it isn't a full Drizzle query
 });
 
 test("accepts a developer who has every skill", async () => {

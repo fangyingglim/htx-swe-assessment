@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getDevelopers } from "../services/developers.js";
+import { getDevelopers } from "../services/developers/developers.js";
 
 export const developersRouter = Router();
 
